@@ -73,7 +73,10 @@ uint32_t input_poll(void) {
     if (k & KBD_STATE_M) in |= IN_MUSIC;
 #endif
 
-    /* the debug console: l/h left, r right, m music, Enter launches */
+#ifndef BOARD_OLIMEX
+    /* the debug console: l/h left, r right, m music, Enter launches.
+     * OLIMEX: console is TX only — GPIO1 is the ESP12's TX line, reading
+     * it as console input turns the ESP12's traffic into key presses. */
     int c;
     while ((c = getchar_timeout_us(0)) >= 0) {
         platform_uart_cmd(c);
@@ -82,5 +85,6 @@ uint32_t input_poll(void) {
         if (c == 'm') in |= IN_MUSIC;
         if (c == '\r' || c == '\n') in |= IN_OK;
     }
+#endif
     return in;
 }

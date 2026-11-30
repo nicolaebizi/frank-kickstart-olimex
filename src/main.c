@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "pico/stdlib.h"
+#include "pico/stdio_uart.h"
 #include "pico/multicore.h"
 #include "hardware/clocks.h"
 #include "hardware/structs/bus_ctrl.h"
@@ -197,7 +198,16 @@ int main(void) {
     multicore_launch_core1(core1_main);
     boot_stage(1);
 
+#ifdef BOARD_OLIMEX
+    /* Console = TX only (stdout). GPIO1 doubles as the ESP12's TX line:
+     * muxing it as UART0 RX (stdio_init_all) would feed the ESP12's output
+     * to the console input as random key presses. Leave RX unmuxed (rx=-1):
+     * the pin keeps its normal GPIO function for the ESP12. */
+    stdio_uart_init_full(uart_default, PICO_DEFAULT_UART_BAUD_RATE,
+                         PICO_DEFAULT_UART_TX_PIN, -1);
+#else
     stdio_init_all();
+#endif
     printf("\nFrank-Kickstart v%d.%02d, board %s, %lu MHz, video %s\n", FK_VERSION_MAJOR, FK_VERSION_MINOR,
            BOARD_NAME, (unsigned long)(clock_get_hz(clk_sys) / 1000000), video_backend_name());
     boot_stage(2);
