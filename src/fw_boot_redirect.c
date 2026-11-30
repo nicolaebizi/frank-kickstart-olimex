@@ -27,7 +27,9 @@
 bool boot_ui_requested;
 
 // scratch[0] = boot magic (SCRATCH_MAGIC_BOOT after flash, SCRATCH_MAGIC_UI for escape)
-// scratch[1-3] = reserved for debug
+// scratch[1-3] = reserved for debug (before_main wipes them when it consumes
+// SCRATCH_MAGIC_BOOT: they survive every warm reset, and a stale value left by
+// one firmware — e.g. 'P3BT' in scratch[1] — would reach the next one)
 
 /* The firmware's sector 0 sits in the flash with its reset vector pointing
  * here (flash_uf2.c), and its stack pointer replaced by ours: the boot ROM
@@ -65,6 +67,14 @@ static void before_main(void) {
     // If boot magic is set (from watchdog reboot after flash), jump to firmware
     if (magic == SCRATCH_MAGIC_BOOT) {
         watchdog_hw->scratch[0] = 0;
+        /* scratch[1..3] also survive every warm reset: a stale value a firmware
+         * left there (e.g. 'P3BT' in scratch[1]) would be read back by the
+         * firmware on this boot as a live request and corrupt its start. They
+         * carry nothing across this handoff ("reserved for debug"), so wipe
+         * them for every board. */
+        watchdog_hw->scratch[1] = 0;
+        watchdog_hw->scratch[2] = 0;
+        watchdog_hw->scratch[3] = 0;
 
         if (((uint32_t *)ZERO_BLOCK_ADDRESS)[1023] == FLASH_MAGIC_OVER) {
             // Jump to firmware's original Reset from ZERO_BLOCK

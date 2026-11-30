@@ -24,6 +24,7 @@
 #define BOARD_BIT_M1 1
 #define BOARD_BIT_M2 2
 #define BOARD_BIT_Z0 4
+#define BOARD_BIT_OLIMEX 8
 
 typedef enum {
     UF2_OK = 0,

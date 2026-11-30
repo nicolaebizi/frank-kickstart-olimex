@@ -40,7 +40,14 @@
 #define HSTX_TARGET_HZ 126000000u
 #define MODE_HSTX_CSR_CLKDIV 5
 
-// HSTX pins (M2 layout): 12=CLK-, 13=CLK+, 14/15=D0, 16/17=D1, 18/19=D2
+// HSTX pins: the encoder->pin map in psxv_start() assigns every GPIO of the
+// base pair explicitly per board (the "-" rail of a differential pair is the
+// INV-complement pin: upper GPIO on the Olimex RP2350PC Rev.A1, lower GPIO on
+// the M2). Board wiring decides which GPIO pair reaches which HDMI pair:
+//   M2:     12/13=CK, 14/15=D0 blue, 16/17=D1 green, 18/19=D2 red
+//   OLIMEX: 12/13=D0 blue+sync, 14/15=CK, 16/17=red, 18/19=green
+// (the Olimex connector wires GPIO 16/17 to the physical D2/RED pair and
+// 18/19 to D1/GREEN — DispHSTX DISPHSTX_DVI_PINOUT 0, frank-os-olimex).
 #ifndef PSXV_PIN_BASE
 #define PSXV_PIN_BASE 12
 #endif
@@ -631,15 +638,52 @@ void psxv_start(void)
     hstx_ctrl_hw->csr = HSTX_CTRL_CSR_EXPAND_EN_BITS | (uint32_t)MODE_HSTX_CSR_CLKDIV << HSTX_CTRL_CSR_CLKDIV_LSB |
                         5U << HSTX_CTRL_CSR_N_SHIFTS_LSB | 2U << HSTX_CTRL_CSR_SHIFT_LSB | HSTX_CTRL_CSR_EN_BITS;
 
-    hstx_ctrl_hw->bit[0] = HSTX_CTRL_BIT0_CLK_BITS | HSTX_CTRL_BIT0_INV_BITS;
-    hstx_ctrl_hw->bit[1] = HSTX_CTRL_BIT0_CLK_BITS;
+    /* The complete encoder->pin map: bit[n] is what GPIO PSXV_PIN_BASE+n
+     * drives. A TMDS lane's symbol is bits lane*10..lane*10+9 (lane 0 = blue
+     * + syncs, 1 = green, 2 = red, per expand_tmds); SEL_P picks the first
+     * half of the DDR period, SEL_N the second. INV complements the pin, so
+     * it marks the "-" rail of a differential pair. Every GPIO is assigned
+     * here explicitly per board: the pair bases alone do not carry the
+     * polarity, which is board wiring (bit-exact port of the DispHSTX /
+     * frank-war1 Olimex fix). */
+#define PSXV_LANE_SEL(lane) \
+    ((((lane) * 10u) << HSTX_CTRL_BIT0_SEL_P_LSB) | \
+     (((lane) * 10u + 1u) << HSTX_CTRL_BIT0_SEL_N_LSB))
+#define PSXV_CLK HSTX_CTRL_BIT0_CLK_BITS
+#define PSXV_INV HSTX_CTRL_BIT0_INV_BITS
+#ifdef BOARD_OLIMEX
+    /* Olimex RP2350PC Rev.A1, DispHSTX-identical (DISPHSTX_DVI_PINOUT 0,
+     * frank-os-olimex/src/config.h — hardware-proven): D0 12/13, CK 14/15,
+     * RED 16/17, GREEN 18/19. The board wires GPIO 16/17 to the HDMI D2/RED
+     * pair and 18/19 to D1/GREEN, and both drivers encode lane 0=blue+sync,
+     * 1=green, 2=red (disphstx_dvi.c word bits 0..9/10..19/20..29, red at
+     * <<20; here L0_ROT=7, L1_ROT=2, L2_ROT=29 over BGR555), so the lanes
+     * map straight across: lane 2 -> 16/17, lane 1 -> 18/19. The earlier
+     * lane1-on-16/17 attempt produced the R/G-exchanged (pink) image; the
+     * follow-up R/G swap test synced nothing (black) — reverted 2026-11-30.
+     * "+" on the LOWER GPIO (inverted rail on the odd GPIO). */
+    hstx_ctrl_hw->bit[0] = PSXV_LANE_SEL(0);                    /* GPIO12 D0+ blue+sync */
+    hstx_ctrl_hw->bit[1] = PSXV_LANE_SEL(0) | PSXV_INV;         /* GPIO13 D0- */
+    hstx_ctrl_hw->bit[2] = PSXV_CLK;                            /* GPIO14 CK+ */
+    hstx_ctrl_hw->bit[3] = PSXV_CLK | PSXV_INV;                 /* GPIO15 CK- */
+    hstx_ctrl_hw->bit[4] = PSXV_LANE_SEL(2);                    /* GPIO16 D2+ red */
+    hstx_ctrl_hw->bit[5] = PSXV_LANE_SEL(2) | PSXV_INV;         /* GPIO17 D2- */
+    hstx_ctrl_hw->bit[6] = PSXV_LANE_SEL(1);                    /* GPIO18 D1+ green */
+    hstx_ctrl_hw->bit[7] = PSXV_LANE_SEL(1) | PSXV_INV;         /* GPIO19 D1- */
+#else
+    /* FRANK Core 2 master and M2: CK 12/13, D0 blue 14/15, D1 green 16/17,
+     * D2 red 18/19; "-" on the LOWER GPIO. */
+    hstx_ctrl_hw->bit[0] = PSXV_CLK | PSXV_INV;                 /* GPIO12 CK- */
+    hstx_ctrl_hw->bit[1] = PSXV_CLK;                            /* GPIO13 CK+ */
     for (uint lane = 0; lane < 3; ++lane) {
         int bit = 2 + (lane * 2);
-        uint32_t lane_data_sel_bits = (lane * 10) << HSTX_CTRL_BIT0_SEL_P_LSB | (lane * 10 + 1)
-                                                                                    << HSTX_CTRL_BIT0_SEL_N_LSB;
-        hstx_ctrl_hw->bit[bit] = lane_data_sel_bits | HSTX_CTRL_BIT0_INV_BITS;
-        hstx_ctrl_hw->bit[bit + 1] = lane_data_sel_bits;
+        hstx_ctrl_hw->bit[bit] = PSXV_LANE_SEL(lane) | PSXV_INV; /* GPIO14 D0-, 16 D1-, 18 D2- */
+        hstx_ctrl_hw->bit[bit + 1] = PSXV_LANE_SEL(lane);       /* GPIO15 D0+, 17 D1+, 19 D2+ */
     }
+#endif
+#undef PSXV_LANE_SEL
+#undef PSXV_CLK
+#undef PSXV_INV
 
     // Set GPIO 12-19 to HSTX function (function 0 on RP2350)
     for (int i = PSXV_PIN_BASE; i < PSXV_PIN_BASE + 8; ++i)

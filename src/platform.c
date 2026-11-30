@@ -24,11 +24,25 @@
  * the flash is being retimed. */
 static void __no_inline_not_in_flash_func(set_flash_timings)(int cpu_mhz) {
     const int clock_hz = cpu_mhz * 1000000;
-    const int max_flash_freq = FLASH_MAX_MHZ * 1000000;
-    int divisor = (clock_hz + max_flash_freq - 1) / max_flash_freq;
-    if (divisor == 1 && clock_hz > 100000000) divisor = 2;
-    int rxdelay = divisor;
+    int divisor, rxdelay;
+#ifdef BOARD_OLIMEX
+    /* Olimex RP2350-PC: the flash clock must stay inside the QMI 80 MHz spec
+     * (frank-os lesson: 63-66 MHz max on this board). The generic formula
+     * with FLASH_MAX_MHZ 66 already divides 252 MHz by 4 = 63 MHz, but pin
+     * the cap to 63 explicitly so it can never regress to div 3 = 84 MHz.
+     * RXDELAY per 0x60007000 | rxdelay<<8 | div: 4 at 63 MHz (spec 3-4). */
+    divisor = (clock_hz + 62999999) / 63000000;
+    rxdelay = divisor;
     if (clock_hz / divisor > 100000000) rxdelay += 1;
+#else
+    /* M1/M2/Z0: original formula. 252 MHz -> div 4 (63 MHz); 504 MHz ->
+     * div 8 (63 MHz) — in spec on those boards, left untouched. */
+    const int max_flash_freq = FLASH_MAX_MHZ * 1000000;
+    divisor = (clock_hz + max_flash_freq - 1) / max_flash_freq;
+    if (divisor == 1 && clock_hz > 100000000) divisor = 2;
+    rxdelay = divisor;
+    if (clock_hz / divisor > 100000000) rxdelay += 1;
+#endif
     qmi_hw->m[0].timing = 0x60007000 |
                           rxdelay << QMI_M0_TIMING_RXDELAY_LSB |
                           divisor << QMI_M0_TIMING_CLKDIV_LSB;

@@ -12,6 +12,17 @@ void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
 
     gpio_set_function(cs_pin, GPIO_FUNC_XIP_CS1);
 
+#ifdef BOARD_OLIMEX
+    /* Olimex RP2350PC: the war1 recipe (frank-war1 OLIMEX build, proven on
+     * this board at 252 MHz — "PSRAM: 7797 KB free"): back to power-on SPI
+     * mode first (another firmware's QPI mode garbles the 0x35), then the
+     * QPI enable 0x35 at direct-clock divisor 10, then quad read 0xEB /
+     * write 0x38.  The divisor comes from PSRAM_MAX_FREQ_MHZ (=133 here):
+     * ceil(252/133) = 2 -> 126 MHz SCK; the "divisor 1 above 100 MHz"
+     * safety rule and the RXDELAY rule (divisor, +1 above 100 MHz) give
+     * RXDELAY 3 — the same values frank.cmake picks for war1 on OLIMEX. */
+    psram_reset_to_spi();
+
     qmi_hw->direct_csr = 10 << QMI_DIRECT_CSR_CLKDIV_LSB |
                         QMI_DIRECT_CSR_EN_BITS |
                         QMI_DIRECT_CSR_AUTO_CS1N_BITS;
@@ -32,6 +43,28 @@ void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
     if (clock_hz / divisor > 100000000) {
         rxdelay += 1;
     }
+#else
+    qmi_hw->direct_csr = 10 << QMI_DIRECT_CSR_CLKDIV_LSB |
+                        QMI_DIRECT_CSR_EN_BITS |
+                        QMI_DIRECT_CSR_AUTO_CS1N_BITS;
+    while (qmi_hw->direct_csr & QMI_DIRECT_CSR_BUSY_BITS);
+
+    const uint CMD_QPI_EN = 0x35;
+    qmi_hw->direct_tx = QMI_DIRECT_TX_NOPUSH_BITS | CMD_QPI_EN;
+    while (qmi_hw->direct_csr & QMI_DIRECT_CSR_BUSY_BITS);
+
+    const int max_psram_freq = PSRAM_MAX_FREQ_MHZ * 1000000;
+
+    int divisor = (clock_hz + max_psram_freq - 1) / max_psram_freq;
+    if (divisor == 1 && clock_hz > 100000000) {
+        divisor = 2;
+    }
+
+    int rxdelay = divisor;
+    if (clock_hz / divisor > 100000000) {
+        rxdelay += 1;
+    }
+#endif
 
     const int clock_period_fs = 1000000000000000ll / clock_hz;
 
@@ -47,6 +80,9 @@ void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
         rxdelay << QMI_M1_TIMING_RXDELAY_LSB |
         divisor << QMI_M1_TIMING_CLKDIV_LSB;
 
+#ifdef BOARD_OLIMEX
+    /* QPI, exactly as war1: quad prefix/addr/suffix/dummy/data, prefix 8,
+     * dummy 6 cycles for the read; quad write with no dummy. */
     qmi_hw->m[1].rfmt =
         QMI_M0_RFMT_PREFIX_WIDTH_VALUE_Q << QMI_M0_RFMT_PREFIX_WIDTH_LSB |
         QMI_M0_RFMT_ADDR_WIDTH_VALUE_Q << QMI_M0_RFMT_ADDR_WIDTH_LSB |
@@ -67,6 +103,28 @@ void __no_inline_not_in_flash_func(psram_init)(uint cs_pin) {
         QMI_M0_WFMT_PREFIX_LEN_VALUE_8 << QMI_M0_WFMT_PREFIX_LEN_LSB;
 
     qmi_hw->m[1].wcmd = 0x38;
+#else
+    qmi_hw->m[1].rfmt =
+        QMI_M0_RFMT_PREFIX_WIDTH_VALUE_Q << QMI_M0_RFMT_PREFIX_WIDTH_LSB |
+        QMI_M0_RFMT_ADDR_WIDTH_VALUE_Q << QMI_M0_RFMT_ADDR_WIDTH_LSB |
+        QMI_M0_RFMT_SUFFIX_WIDTH_VALUE_Q << QMI_M0_RFMT_SUFFIX_WIDTH_LSB |
+        QMI_M0_RFMT_DUMMY_WIDTH_VALUE_Q << QMI_M0_RFMT_DUMMY_WIDTH_LSB |
+        QMI_M0_RFMT_DATA_WIDTH_VALUE_Q << QMI_M0_RFMT_DATA_WIDTH_LSB |
+        QMI_M0_RFMT_PREFIX_LEN_VALUE_8 << QMI_M0_RFMT_PREFIX_LEN_LSB |
+        6 << QMI_M0_RFMT_DUMMY_LEN_LSB;
+
+    qmi_hw->m[1].rcmd = 0xEB;
+
+    qmi_hw->m[1].wfmt =
+        QMI_M0_WFMT_PREFIX_WIDTH_VALUE_Q << QMI_M0_WFMT_PREFIX_WIDTH_LSB |
+        QMI_M0_WFMT_ADDR_WIDTH_VALUE_Q << QMI_M0_WFMT_ADDR_WIDTH_LSB |
+        QMI_M0_WFMT_SUFFIX_WIDTH_VALUE_Q << QMI_M0_WFMT_SUFFIX_WIDTH_LSB |
+        QMI_M0_WFMT_DUMMY_WIDTH_VALUE_Q << QMI_M0_WFMT_DUMMY_WIDTH_LSB |
+        QMI_M0_WFMT_DATA_WIDTH_VALUE_Q << QMI_M0_WFMT_DATA_WIDTH_LSB |
+        QMI_M0_WFMT_PREFIX_LEN_VALUE_8 << QMI_M0_WFMT_PREFIX_LEN_LSB;
+
+    qmi_hw->m[1].wcmd = 0x38;
+#endif
 
     qmi_hw->direct_csr = 0;
 

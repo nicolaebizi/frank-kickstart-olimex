@@ -75,6 +75,8 @@ uint8_t cat_board_bit(void) {
     return BOARD_BIT_M1;
 #elif defined(BOARD_Z0)
     return BOARD_BIT_Z0;
+#elif defined(BOARD_OLIMEX)
+    return BOARD_BIT_OLIMEX;
 #else
     return BOARD_BIT_M2;
 #endif
@@ -103,6 +105,7 @@ static uint8_t boards_in(const char *s) {
         if (!strncmp(tok, "m1", 2)) bit = BOARD_BIT_M1;
         else if (!strncmp(tok, "m2", 2)) bit = BOARD_BIT_M2;
         else if (!strncmp(tok, "z0", 2)) bit = BOARD_BIT_Z0;
+        else if (!strncmp(tok, "olimex", 6)) bit = BOARD_BIT_OLIMEX;
         if (bit && (tok[2] == 0 || !strcmp(tok + 2, "p2"))) b |= bit;
     }
     return b;

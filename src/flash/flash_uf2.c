@@ -44,6 +44,11 @@ typedef struct {
 #define ZERO_BLOCK_ADDRESS (XIP_BASE + ZERO_BLOCK_OFFSET)
 
 static uint8_t sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));
+/* the image's original sector 0, kept aside for the ZERO_BLOCK marker that
+ * is written only after everything else (an interrupted write then leaves
+ * "not installed" — the menu — instead of "installed + partial image") */
+static uint8_t zero_sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));
+static bool have_zero_sector;
 
 static void __no_inline_not_in_flash_func(flash_op)(uint32_t offs, const uint8_t *data, uint32_t size) {
     uint32_t timing = qmi_hw->m[0].timing, rcmd = qmi_hw->m[0].rcmd, rfmt = qmi_hw->m[0].rfmt;
@@ -71,12 +76,14 @@ static void write_sector(uint32_t offs, const uint8_t *data) {
 
 static void flush_sector(uint32_t base) {
     if (base == 0) {
-        /* sector 0: the original into ZERO_BLOCK, the launcher's reset
-         * vector into the flash copy */
+        /* keep the image's original sector 0 aside: ZERO_BLOCK (the
+         * "installed" marker) is written from it after the last flush */
+        memcpy(zero_sector, sector, sizeof sector);
+        have_zero_sector = true;
+        /* the flash copy gets the launcher's stack and reset vector, so
+         * every power-on starts the launcher */
         uint32_t *v = (uint32_t *)sector;
         uint32_t orig = v[1023];
-        v[1023] = FLASH_MAGIC_OVER;
-        write_sector(ZERO_BLOCK_OFFSET, sector);
         /* the launcher's stack (the boot ROM sets it from here: with the
          * firmware's, the launcher's stack ran into SCRATCH_Y) and entry */
         extern uint32_t __StackTop;
@@ -93,6 +100,7 @@ bool flash_uf2(const char *path, flash_progress_cb progress) {
     uint32_t total = (uint32_t)(f_size(&f) / sizeof(uf2_block_t));
     uint32_t done = 0;
     int32_t base = -1;
+    have_zero_sector = false;
     static uf2_block_t blk;
     UINT br;
     while (f_read(&f, &blk, sizeof blk, &br) == FR_OK && br == sizeof blk) {
@@ -100,6 +108,7 @@ bool flash_uf2(const char *path, flash_progress_cb progress) {
         if (progress && (done & 63) == 0) progress(done, total);
         if (blk.magicStart0 != 0x0A324655u || blk.magicStart1 != 0x9E5D5157u) continue;
         if (blk.flags & 0x1) continue; /* "not main flash" */
+        if (blk.flags & 0x8000u) continue; /* "file container", not memory */
         uint32_t off = blk.targetAddr - XIP_BASE;
         /* nothing at or above ZERO_BLOCK: that is the launcher's (the
          * RP2350-E10 workaround block lands at 0x10FFFF00) */
@@ -114,6 +123,14 @@ bool flash_uf2(const char *path, flash_progress_cb progress) {
         memcpy(sector + (off - sbase), blk.data, blk.payloadSize);
     }
     if (base >= 0) flush_sector((uint32_t)base);
+    /* last of all: the "installed" marker — the image's original sector 0,
+     * with FLASH_MAGIC_OVER in its last word, into ZERO_BLOCK.  An
+     * interruption before this leaves the launcher "not installed" (the
+     * menu), never "installed + partial image" (a crash loop). */
+    if (have_zero_sector) {
+        ((uint32_t *)zero_sector)[1023] = FLASH_MAGIC_OVER;
+        write_sector(ZERO_BLOCK_OFFSET, zero_sector);
+    }
     f_close(&f);
     if (progress) progress(total, total);
     return base >= 0;

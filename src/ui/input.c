@@ -10,16 +10,22 @@
 #include "hardware/clocks.h"
 #include "board_config.h"
 #include "input.h"
+#ifdef NESPAD_GPIO_CLK
 #include "nespad.h"
-#include "platform.h"
+#endif
 #include "ps2kbd_wrapper.h"
+#include "platform.h"
 #ifdef USB_HID_ENABLED
 #include "usbhid.h"
 #endif
 
 void input_init(void) {
+#ifdef NESPAD_GPIO_CLK
     nespad_begin(clock_get_hz(clk_sys) / 1000, NESPAD_GPIO_CLK, NESPAD_GPIO_DATA, NESPAD_GPIO_LATCH);
+#endif
+#ifdef PS2_PIN_CLK
     ps2kbd_init();
+#endif
 #ifdef USB_HID_ENABLED
     usbhid_init();
 #endif
@@ -27,6 +33,8 @@ void input_init(void) {
 
 uint32_t input_poll(void) {
     uint32_t in = 0;
+    uint16_t k = 0;
+#ifdef NESPAD_GPIO_CLK
     nespad_read();
     uint32_t p = nespad_state;
     if (p & DPAD_LEFT) in |= IN_LEFT;
@@ -36,9 +44,12 @@ uint32_t input_poll(void) {
     if (p & (DPAD_A | DPAD_START)) in |= IN_OK;
     if (p & DPAD_B) in |= IN_BACK;
     if ((p & (DPAD_SELECT | DPAD_START)) == (DPAD_SELECT | DPAD_START)) in |= IN_BOOTSEL_COMBO;
+#endif
 
+#ifdef PS2_PIN_CLK
     ps2kbd_tick();
-    uint16_t k = ps2kbd_get_state();
+    k = ps2kbd_get_state();
+#endif
 #ifdef USB_HID_ENABLED
     usbhid_task();
     k |= usbhid_get_kbd_state();
@@ -53,7 +64,6 @@ uint32_t input_poll(void) {
         if (g.buttons & 0x02) in |= IN_BACK;
         if ((g.buttons & 0xC0) == 0xC0) in |= IN_BOOTSEL_COMBO;
     }
-#endif
     if (k & KBD_STATE_LEFT) in |= IN_LEFT;
     if (k & KBD_STATE_RIGHT) in |= IN_RIGHT;
     if (k & KBD_STATE_UP) in |= IN_UP;
@@ -61,6 +71,7 @@ uint32_t input_poll(void) {
     if (k & (KBD_STATE_A | KBD_STATE_START)) in |= IN_OK;
     if (k & (KBD_STATE_B | KBD_STATE_ESC)) in |= IN_BACK;
     if (k & KBD_STATE_M) in |= IN_MUSIC;
+#endif
 
     /* the debug console: l/h left, r right, m music, Enter launches */
     int c;

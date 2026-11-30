@@ -4,8 +4,12 @@ cmake_minimum_required(VERSION 3.13)
 # M2: Murmulator 2 (HDMI on GPIO 12-19, SD on SPI0 6/7/4/5, PS/2 2/3, NES 20/21/26)
 # Z0: Waveshare RP2350-PiZero (HDMI on GPIO 32-39, SD on SPI1 30/31/40/43,
 #     PS/2 2/3, NES 4/5/7)
-set(BOARD_VARIANT "M2" CACHE STRING "Board variant: M1, M2 or Z0")
-set_property(CACHE BOARD_VARIANT PROPERTY STRINGS M1 M2 Z0)
+# OLIMEX: Olimex RP2350-PC (RP2350A, 16 MB flash; HSTX HDMI on GPIO 12-19 with
+#     the Rev.A1 lane order, SD on SPI1 CS9 SCK10 MOSI11 MISO24, PSRAM CS 8,
+#     debug UART 0/1. No NES/SNES pads and no PS/2: the pins are not broken
+#     out (GPIO22 is the codec LDO); input is USB HID gamepads/keyboards.
+set(BOARD_VARIANT "M2" CACHE STRING "Board variant: M1, M2, Z0 or OLIMEX")
+set_property(CACHE BOARD_VARIANT PROPERTY STRINGS M1 M2 Z0 OLIMEX)
 if(BOARD_VARIANT STREQUAL "M1")
     set(PICO_BOARD pico2)
     set(VIDEO_BACKEND_DEFAULT PIO)
@@ -48,8 +52,18 @@ elseif(BOARD_VARIANT STREQUAL "Z0")
     set(NES_PIN_LATCH 5)
     set(NES_PIN_DATA 7)
     set(PS2_PIN_CLK 2)
+elseif(BOARD_VARIANT STREQUAL "OLIMEX")
+    set(PICO_BOARD pico2)
+    set(VIDEO_BACKEND_DEFAULT HSTX)
+    set(HDMI_PIO_BASE_PIN 12)
+    set(HDMI_PIO_Z0_LAYOUT 0)
+    set(SD_SPI_BUS spi1)
+    set(SD_PIN_SCK 10)
+    set(SD_PIN_MOSI 11)
+    set(SD_PIN_MISO 24)
+    set(SD_PIN_CS 9)
 else()
-    message(FATAL_ERROR "BOARD_VARIANT must be M1, M2 or Z0")
+    message(FATAL_ERROR "BOARD_VARIANT must be M1, M2, Z0 or OLIMEX")
 endif()
 set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards)
 
@@ -57,8 +71,8 @@ set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards)
 # M1/Z0 driver on the M2's HDMI pins).
 set(VIDEO_BACKEND "${VIDEO_BACKEND_DEFAULT}" CACHE STRING "Video driver: HSTX (M2) or PIO")
 set_property(CACHE VIDEO_BACKEND PROPERTY STRINGS HSTX PIO)
-if(VIDEO_BACKEND STREQUAL "HSTX" AND NOT BOARD_VARIANT STREQUAL "M2")
-    message(FATAL_ERROR "VIDEO_BACKEND=HSTX needs BOARD_VARIANT=M2")
+if(VIDEO_BACKEND STREQUAL "HSTX" AND NOT BOARD_VARIANT MATCHES "^(M2|OLIMEX)$")
+    message(FATAL_ERROR "VIDEO_BACKEND=HSTX needs BOARD_VARIANT=M2 or OLIMEX")
 endif()
 
 # 640x480@60: 25.2 MHz pixel clock, so clk_sys is a multiple of 252 MHz
@@ -103,8 +117,13 @@ endif()
 
 add_subdirectory(src/fatfs)
 add_subdirectory(drivers/sdcard)
-add_subdirectory(drivers/nespad)
-add_subdirectory(drivers/ps2kbd)
+# NES/SNES pads and the PS/2 keyboard are wired to fixed GPIOs on M1/M2/Z0;
+# the Olimex RP2350PC does not break those pins out (GPIO22 is the codec LDO),
+# so the drivers are compiled out there (input comes from USB HID only).
+if(NOT BOARD_VARIANT STREQUAL "OLIMEX")
+    add_subdirectory(drivers/nespad)
+    add_subdirectory(drivers/ps2kbd)
+endif()
 add_subdirectory(drivers/usbhid)
 
 if(VIDEO_BACKEND STREQUAL "HSTX")
@@ -146,15 +165,21 @@ set(FK_COMMON_DEFINES
     PSRAM_MAX_FREQ_MHZ=${PSRAM_SPEED}
     HDMI_PIO_BASE_PIN=${HDMI_PIO_BASE_PIN}
     HDMI_PIO_Z0_LAYOUT=${HDMI_PIO_Z0_LAYOUT}
-    NESPAD_GPIO_CLK=${NES_PIN_CLK}
-    NESPAD_GPIO_LATCH=${NES_PIN_LATCH}
-    NESPAD_GPIO_DATA=${NES_PIN_DATA}
-    PS2_PIN_CLK=${PS2_PIN_CLK}
-    PS2_PIN_DATA=${PS2_PIN_CLK}+1
     FK_VERSION_MAJOR=${FK_VERSION_MAJOR}
     FK_VERSION_MINOR=${FK_VERSION_MINOR}
     PICO_STDIO_USB_CONNECT_WAIT_TIMEOUT_MS=0
 )
+# The pad pins only exist on M1/M2/Z0 (see the add_subdirectory note above);
+# on the OLIMEX input.c builds without nespad/ps2kbd.
+if(NOT BOARD_VARIANT STREQUAL "OLIMEX")
+    list(APPEND FK_COMMON_DEFINES
+        NESPAD_GPIO_CLK=${NES_PIN_CLK}
+        NESPAD_GPIO_LATCH=${NES_PIN_LATCH}
+        NESPAD_GPIO_DATA=${NES_PIN_DATA}
+        PS2_PIN_CLK=${PS2_PIN_CLK}
+        PS2_PIN_DATA=${PS2_PIN_CLK}+1
+    )
+endif()
 
 set(FK_INCLUDES
     src
@@ -185,9 +210,10 @@ set(FK_LIBS
     hardware_xip_cache
     hardware_watchdog
     sdcard
-    nespad
-    ps2kbd
 )
+if(NOT BOARD_VARIANT STREQUAL "OLIMEX")
+    list(APPEND FK_LIBS nespad ps2kbd)
+endif()
 
 # ---------------------------------------------------------------------
 # The launcher

@@ -123,6 +123,52 @@ static void launch(int sel) {
     flash_boot_into();
 }
 
+#ifdef BOARD_OLIMEX
+/* PSRAM self-test, right after the PSRAM init and before pmem_init (nothing
+ * is allocated in the PSRAM yet, so the first 2 MB are free to scribble on).
+ * Writes 2 MB at 64 KB-aligned offsets with five patterns (0x00, 0xFF, 0xAA,
+ * 0x55, increment), reads back and compares; counts the failed reads and
+ * keeps the byte offset of the first mismatch. */
+static void psram_selftest(void) {
+    volatile uint8_t *psram = (volatile uint8_t *)0x11000000u;
+    const uint32_t test_size = 2u * 1024 * 1024; /* 2 MB */
+    const uint32_t block = 64u * 1024;           /* 64 KB-aligned blocks */
+    static const uint8_t fill[4] = {0x00, 0xFF, 0xAA, 0x55};
+    uint32_t writes = 0, errors = 0, first_bad = 0xFFFFFFFFu;
+
+    absolute_time_t t0 = get_absolute_time();
+    for (uint32_t off = 0; off < test_size; off += block) {
+        for (size_t p = 0; p < sizeof fill; p++) {
+            for (uint32_t i = 0; i < block; i++) psram[off + i] = fill[p];
+            writes++;
+            for (uint32_t i = 0; i < block; i++) {
+                if (psram[off + i] != fill[p]) {
+                    errors++;
+                    if (first_bad == 0xFFFFFFFFu) first_bad = off + i;
+                    break;
+                }
+            }
+        }
+        /* the increment pattern: the low byte of the offset */
+        for (uint32_t i = 0; i < block; i++) psram[off + i] = (uint8_t)i;
+        writes++;
+        for (uint32_t i = 0; i < block; i++) {
+            if (psram[off + i] != (uint8_t)i) {
+                errors++;
+                if (first_bad == 0xFFFFFFFFu) first_bad = off + i;
+                break;
+            }
+        }
+    }
+    printf("PSRAM TEST: writes=%lu reads=OK/errors=%lu first_bad=", (unsigned long)writes,
+           (unsigned long)errors);
+    if (first_bad == 0xFFFFFFFFu) printf("none\n");
+    else printf("0x%08lx\n", (unsigned long)(first_bad + 0x11000000u));
+    printf("PSRAM TEST: done in %lu ms\n",
+           (unsigned long)(absolute_time_diff_us(t0, get_absolute_time()) / 1000));
+}
+#endif
+
 /* Boot progress: the stage in watchdog scratch[1] (it survives a reset, so
  * a hang can be read back over SWD), and with FK_BOOT_TRACE a white square
  * per stage at the top left of the screen. */
@@ -162,6 +208,9 @@ int main(void) {
     psram_reset_to_spi();
     psram_init(get_psram_pin());
     boot_stage(3);
+#ifdef BOARD_OLIMEX
+    psram_selftest(); /* before pmem_init: the PSRAM is still untouched */
+#endif
     bool psram_ok = pmem_init();
     boot_stage(4);
 
