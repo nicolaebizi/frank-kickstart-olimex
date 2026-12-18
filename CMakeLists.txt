@@ -237,7 +237,7 @@ add_executable(frank-kickstart
     ${VIDEO_SOURCES}
 )
 
-# Custom linker script: frank-kickstart at 0x10FC0000, firmware area at 0x10000000
+# Custom linker script: frank-kickstart at 0x10FBF000, firmware area at 0x10000000
 pico_set_linker_script(frank-kickstart ${CMAKE_SOURCE_DIR}/memmap.frank-kickstart.ld)
 target_include_directories(frank-kickstart PRIVATE ${FK_INCLUDES})
 target_compile_definitions(frank-kickstart PRIVATE ${FK_COMMON_DEFINES})
@@ -253,7 +253,7 @@ pico_add_extra_outputs(frank-kickstart)
 
 # ---------------------------------------------------------------------
 # Video bring-up: test patterns and a once-a-second health line on the UART
-# (make frank-kickstart-vtest). Linked like the launcher, at 0x10FC0000.
+# (make frank-kickstart-vtest). Linked like the launcher, at 0x10FBF000.
 # ---------------------------------------------------------------------
 add_executable(frank-kickstart-vtest
     tools/video_test.c

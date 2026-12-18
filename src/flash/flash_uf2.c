@@ -17,6 +17,7 @@
  * with core 0's interrupts off, putting the launcher's QMI timing back
  * before anything is fetched from the flash again.
  */
+#include <stdio.h>
 #include <string.h>
 #include "pico/stdlib.h"
 #include "hardware/flash.h"
@@ -42,6 +43,16 @@ typedef struct {
 } uf2_block_t;
 
 #define ZERO_BLOCK_ADDRESS (XIP_BASE + ZERO_BLOCK_OFFSET)
+/* the RP2350-E10 workaround block, as emitted (first block) by SDK 2.3.x
+ * UF2s: family 0xE48BFF57 "absolute", flags 0x8000|0x2000, 256 bytes of
+ * 0xEF at targetAddr E10_ADDRESS.  The boot ROM checks for it at the end
+ * of the flash before running XIP code; without it such firmwares hang
+ * (picotool writes it when deploying, which is why they boot when
+ * installed by picotool but not by the launcher). */
+#define E10_ADDRESS        (XIP_BASE + E10_OFFSET)
+#define E10_PAYLOAD_SIZE   256u
+#define UF2_FAMILY_ABSOLUTE 0xE48BFF57u
+#define UF2_FLAG_FAMILY    0x2000u
 
 static uint8_t sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));
 /* the image's original sector 0, kept aside for the ZERO_BLOCK marker that
@@ -49,6 +60,10 @@ static uint8_t sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));
  * "not installed" — the menu — instead of "installed + partial image") */
 static uint8_t zero_sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));
 static bool have_zero_sector;
+/* the E10 block's payload, remembered during install and written last
+ * (after the "installed" marker) into the top sector, at E10_OFFSET */
+static uint8_t e10_payload[E10_PAYLOAD_SIZE];
+static bool have_e10;
 
 static void __no_inline_not_in_flash_func(flash_op)(uint32_t offs, const uint8_t *data, uint32_t size) {
     uint32_t timing = qmi_hw->m[0].timing, rcmd = qmi_hw->m[0].rcmd, rfmt = qmi_hw->m[0].rfmt;
@@ -101,6 +116,7 @@ bool flash_uf2(const char *path, flash_progress_cb progress) {
     uint32_t done = 0;
     int32_t base = -1;
     have_zero_sector = false;
+    have_e10 = false;
     static uf2_block_t blk;
     UINT br;
     while (f_read(&f, &blk, sizeof blk, &br) == FR_OK && br == sizeof blk) {
@@ -108,10 +124,18 @@ bool flash_uf2(const char *path, flash_progress_cb progress) {
         if (progress && (done & 63) == 0) progress(done, total);
         if (blk.magicStart0 != 0x0A324655u || blk.magicStart1 != 0x9E5D5157u) continue;
         if (blk.flags & 0x1) continue; /* "not main flash" */
+        /* the RP2350-E10 workaround block, despite its "file container"
+         * (0x8000) flag: remember its payload for the last write */
+        if (blk.targetAddr == E10_ADDRESS && blk.payloadSize == E10_PAYLOAD_SIZE &&
+            (blk.flags & UF2_FLAG_FAMILY) && blk.fileSize == UF2_FAMILY_ABSOLUTE) {
+            memcpy(e10_payload, blk.data, sizeof e10_payload);
+            have_e10 = true;
+            continue;
+        }
         if (blk.flags & 0x8000u) continue; /* "file container", not memory */
         uint32_t off = blk.targetAddr - XIP_BASE;
-        /* nothing at or above ZERO_BLOCK: that is the launcher's (the
-         * RP2350-E10 workaround block lands at 0x10FFFF00) */
+        /* nothing at or above ZERO_BLOCK: that is the launcher's (its own
+         * image ends below the top sector, which holds the E10 block) */
         if (blk.targetAddr < XIP_BASE || off + blk.payloadSize > ZERO_BLOCK_OFFSET) continue;
         if (blk.payloadSize > 256 || (off & 255)) continue;
         uint32_t sbase = off & ~(FLASH_SECTOR_SIZE - 1);
@@ -131,12 +155,25 @@ bool flash_uf2(const char *path, flash_progress_cb progress) {
         ((uint32_t *)zero_sector)[1023] = FLASH_MAGIC_OVER;
         write_sector(ZERO_BLOCK_OFFSET, zero_sector);
     }
+    /* last of all, the RP2350-E10 workaround payload, in the top sector at
+     * E10_OFFSET (after the "installed" marker: an interruption then never
+     * leaves E10 without a valid image).  The launcher's image ends below
+     * the top sector, so erasing it is safe. */
+    if (have_e10) {
+        memset(sector, 0xFF, sizeof sector);
+        memcpy(sector + (E10_OFFSET - E10_SECTOR_OFFSET), e10_payload, sizeof e10_payload);
+        write_sector(E10_SECTOR_OFFSET, sector);
+    }
     f_close(&f);
     if (progress) progress(total, total);
     return base >= 0;
 }
 
 void flash_boot_into(void) {
+    /* diagnostics for the auto-start chain (visible on the UART0 console);
+     * SCRATCH_MAGIC_BOOT is fw_boot_redirect.c's boot magic */
+    printf("[KICK] boot_into: magic=0x%08lx delay=%d\n",
+           (unsigned long)SCRATCH_MAGIC_BOOT, PLATFORM_REBOOT_DELAY_MS);
     watchdog_hw->scratch[0] = SCRATCH_MAGIC_BOOT;
     platform_reboot(false);
 }

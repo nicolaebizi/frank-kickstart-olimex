@@ -4,8 +4,10 @@
  * Flash layout (16MB):
  *   BOOT2  0x10000000             4KB   — vectors + IMAGE_DEF
  *   (gap)  0x10001000             ~15.7MB — user firmware area
- *   ERASE  0x10000000+16M-260k   4KB   — ZERO_BLOCK
- *   FLASH  0x10000000+16M-256k   256KB — Frank-Kickstart code
+ *   ERASE  0x10000000+16M-264k   4KB   — ZERO_BLOCK
+ *   FLASH  0x10000000+16M-260k   256KB — Frank-Kickstart code
+ *   (the top 4K sector, 0x10FFF000, stays free: the RP2350-E10 workaround
+ *   block written there by flash_uf2.c must not overlap the launcher)
  *
  * RAM: 504 KB, then core 0's 8 KB stack; core 1's stack in SCRATCH_X.
  */
@@ -13,8 +15,8 @@
 MEMORY
 {
     BOOT2(rx) : ORIGIN = 0x10000000, LENGTH = 4k
-    ERASE(rx) : ORIGIN = 0x10000000 + 16M - 260k, LENGTH = 4k
-    FLASH(rx) : ORIGIN = 0x10000000 + 16M - 256k, LENGTH = 256k
+    ERASE(rx) : ORIGIN = 0x10000000 + 16M - 264k, LENGTH = 4k
+    FLASH(rx) : ORIGIN = 0x10000000 + 16M - 260k, LENGTH = 256k
     RAM(rwx) : ORIGIN =  0x20000000, LENGTH = 504k
     STACK_RAM(rwx) : ORIGIN = 0x2007E000, LENGTH = 8k
     SCRATCH_X(rwx) : ORIGIN = 0x20080000, LENGTH = 4k

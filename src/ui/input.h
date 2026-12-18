@@ -22,6 +22,11 @@
 
 void input_init(void);
 
+/* Post-install guard (option A): while on, input_poll() returns 0 and no
+ * source is read — ESP12 noise must not produce "keys" in the post-install
+ * window and until the reboot. */
+void input_ignore_all(bool on);
+
 /* The buttons held now (polls every source; feeds UART bytes to
  * platform_uart_cmd). */
 uint32_t input_poll(void);

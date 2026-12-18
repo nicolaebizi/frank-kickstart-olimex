@@ -119,9 +119,14 @@ static void launch(int sel) {
     printf("Installed in %lld ms\n", absolute_time_diff_us(t0, get_absolute_time()) / 1000);
     fsio_write(LAST_FILE, path, (int)strlen(path));
     config_launched();
+    /* option A auto-start fix: from here until the power cycle, no input (the
+     * ESP12's noise on GPIO1 must not produce "keys" on the message screen) */
+    input_ignore_all(true);
     fsio_unmount();
-    sleep_ms(200);
-    flash_boot_into();
+    /* the fragile warm handoff is gone: a cold boot of the freshly installed
+     * image always works, so the user power-cycles the board instead */
+    printf("[KICK] install done, power cycle required\n");
+    halt("INSTALAT OK!", "IA TENSIUNEA PLACII SI REPORNESTE", NULL);
 }
 
 #ifdef BOARD_OLIMEX

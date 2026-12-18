@@ -19,6 +19,8 @@
 #include "usbhid.h"
 #endif
 
+static bool ignore_all;
+
 void input_init(void) {
 #ifdef NESPAD_GPIO_CLK
     nespad_begin(clock_get_hz(clk_sys) / 1000, NESPAD_GPIO_CLK, NESPAD_GPIO_DATA, NESPAD_GPIO_LATCH);
@@ -31,8 +33,13 @@ void input_init(void) {
 #endif
 }
 
+void input_ignore_all(bool on) {
+    ignore_all = on;
+}
+
 uint32_t input_poll(void) {
     uint32_t in = 0;
+    if (ignore_all) return 0;
     uint16_t k = 0;
 #ifdef NESPAD_GPIO_CLK
     nespad_read();

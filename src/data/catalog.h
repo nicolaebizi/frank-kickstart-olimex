@@ -31,7 +31,7 @@ typedef enum {
     UF2_UNREADABLE,  /* not a UF2 file */
     UF2_RP2040,      /* built for the RP2040 */
     UF2_RISCV,       /* RP2350 RISC-V image: the launcher's boot redirect is ARM-only */
-    UF2_TOO_BIG,     /* reaches the launcher's flash area (0x10FBF000) */
+    UF2_TOO_BIG,     /* reaches the launcher's flash area (0x10FBE000) */
 } uf2_status_t;
 
 typedef struct {

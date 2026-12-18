@@ -84,7 +84,8 @@ void __attribute__((noreturn)) platform_reboot(bool bootsel) {
     save_and_disable_interrupts();
     psram_reset_to_spi();
     if (bootsel) reset_usb_boot(0, 0);
-    watchdog_reboot(0, 0, 10);
+    /* 100 ms (was 10, see PLATFORM_REBOOT_DELAY_MS in platform.h) */
+    watchdog_reboot(0, 0, PLATFORM_REBOOT_DELAY_MS);
     while (1) tight_loop_contents();
 }
 

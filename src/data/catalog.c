@@ -196,7 +196,7 @@ static void load_metadata(cat_entry_t *e, bool has_xml) {
 #define FAMILY_RP2350_ARM_S 0xE48BFF59u
 #define FAMILY_RP2350_RISCV 0xE48BFF5Au
 #define FAMILY_RP2350_ARM_NS 0xE48BFF5Bu
-#define LAUNCHER_AREA 0x10FBF000u /* ZERO_BLOCK, then the launcher */
+#define LAUNCHER_AREA 0x10FBE000u /* ZERO_BLOCK, then the launcher */
 
 static void check_uf2(cat_entry_t *e) {
     static uint32_t blocks[256];

@@ -34,6 +34,9 @@
 #define FK_VERSION_MAJOR 2
 #define FK_VERSION_MINOR 0
 #endif
+#ifndef BOARD_NAME
+#define BOARD_NAME "M2"
+#endif
 
 #define HOR       300          /* the horizon row */
 #define P_HORIZON 1
@@ -206,8 +209,8 @@ static void draw_static(void) {
         char ch[2] = {*c, 0};
         x = text_draw(&font_kick, x, 129, ch, P_ACCENT) + sp;
     }
-    char ver[48];
-    snprintf(ver, sizeof ver, "v%d.%02d  \xC2\xB7  Mikhail Matveev", FK_VERSION_MAJOR, FK_VERSION_MINOR);
+    char ver[64];
+    snprintf(ver, sizeof ver, "v%d.%02d %s  \xC2\xB7  bizonul66@yahoo.com", FK_VERSION_MAJOR, FK_VERSION_MINOR, BOARD_NAME);
     text_draw(&font_small, 24, 26, ver, P_MUTED);
     const char *url = "github.com/rh1tech/frank-kickstart";
     text_draw(&font_small, GFX_W - 24 - text_width(&font_small, url, -1), 26, url, P_MUTED);

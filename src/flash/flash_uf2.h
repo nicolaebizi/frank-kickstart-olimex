@@ -11,7 +11,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define ZERO_BLOCK_OFFSET   ((16ul << 20) - (256ul << 10) - (4ul << 10))
+/* ZERO_BLOCK, then the launcher image (4 KB lower than before, so the top
+ * 4 KB sector stays free for the RP2350-E10 workaround block) */
+#define ZERO_BLOCK_OFFSET   ((16ul << 20) - (260ul << 10) - (4ul << 10))
+/* the RP2350-E10 workaround block's payload: the last 256 bytes of the top
+ * 4 KB flash sector (0x10FFFF00), which the launcher image does not reach */
+#define E10_OFFSET          ((16ul << 20) - 256ul)
+#define E10_SECTOR_OFFSET   ((16ul << 20) - (4ul << 10))
 #define FLASH_MAGIC_OVER    0x3836d91au
 #define SCRATCH_MAGIC_BOOT  0x383da910u
 #define SCRATCH_MAGIC_UI    0x17F00FFFu

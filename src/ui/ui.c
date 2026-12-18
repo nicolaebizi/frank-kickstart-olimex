@@ -234,8 +234,8 @@ static void draw_header(void) {
     int x = text_draw(&font_bold, 62, 32, "FRANK", RAMP_CHROME);
     text_level_max(9);
     text_draw(&font_bold, x + 6, 32, "KICKSTART", RAMP_CHROME);
-    char right[48];
-    snprintf(right, sizeof right, "Board %s  \xC2\xB7  v%d.%02d", BOARD_NAME, FK_VERSION_MAJOR, FK_VERSION_MINOR);
+    char right[64];
+    snprintf(right, sizeof right, "Board %s  \xC2\xB7  v%d.%02d  \xC2\xB7  bizonul66@yahoo.com", BOARD_NAME, FK_VERSION_MAJOR, FK_VERSION_MINOR);
     text_draw(&font_small, GFX_W - 28 - text_width(&font_small, right, -1), 31, right, RAMP_CHROME);
     text_level_max(15);
 }
